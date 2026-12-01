@@ -21,6 +21,14 @@ let backendAvailableCache: boolean | null = null;
 
 async function isBackendAvailable(): Promise<boolean> {
   if (backendAvailableCache !== null) return backendAvailableCache;
+  if (
+    import.meta.env.VITE_STATIC_MODE === 'true' ||
+    (typeof window !== 'undefined' &&
+      (window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:'))
+  ) {
+    backendAvailableCache = false;
+    return false;
+  }
   try {
     const res = await fetch('/api/health', { cache: 'no-store' });
     const ct = res.headers.get('content-type') || '';
