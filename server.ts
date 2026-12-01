@@ -23,7 +23,8 @@ interface StoreData {
   sessions: PlayerSession[];
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'tribunal-store.json');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -804,7 +805,7 @@ async function startServer() {
   });
 
   // --- Vite / Static Hosting ---
-  if (process.env.NODE_ENV !== 'production') {
+  if (!IS_PROD) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

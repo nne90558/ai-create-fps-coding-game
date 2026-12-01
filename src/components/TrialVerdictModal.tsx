@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Gavel, Loader2, ShieldAlert, X } from 'lucide-react';
-import type { EthicsScenario } from '../types/game.ts';
-import { soundSynth } from '../utils/sound.ts';
+import type { EthicsScenario } from '../types/game';
+import { apiJudgeReasoning } from '../utils/api';
+import { soundSynth } from '../utils/sound';
 
 interface TrialVerdictModalProps {
   scenario: EthicsScenario;
@@ -69,23 +70,16 @@ export const TrialVerdictModal: React.FC<TrialVerdictModalProps> = ({
 
     if (trimmedReason.length >= 4) {
       try {
-        const res = await fetch('/api/judge', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            scenarioTitle: scenario.title,
-            situation: scenario.situation,
-            selectedText: scenario.choices[selectedIndex]?.text ?? '',
-            correctText: scenario.choices[scenario.correctChoiceIndex]?.text ?? '',
-            isCorrect: true,
-            reasoning: trimmedReason,
-          }),
+        const data = await apiJudgeReasoning({
+          scenarioTitle: scenario.title,
+          situation: scenario.situation,
+          selectedText: scenario.choices[selectedIndex]?.text ?? '',
+          correctText: scenario.choices[scenario.correctChoiceIndex]?.text ?? '',
+          isCorrect: true,
+          reasoning: trimmedReason,
         });
-        if (res.ok) {
-          const data = (await res.json()) as { feedback?: string; bonusPoints?: number };
-          if (data.feedback) {
-            finalFeedback = `${data.feedback}\n\n[핵심 해설] ${scenario.explanation}`;
-          }
+        if (data?.feedback) {
+          finalFeedback = `${data.feedback}\n\n[핵심 해설] ${scenario.explanation}`;
           bonusPoints = typeof data.bonusPoints === 'number' ? data.bonusPoints : 10;
         }
       } catch {

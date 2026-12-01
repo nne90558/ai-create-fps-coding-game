@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Crosshair, DoorOpen, Volume2, VolumeX, Smartphone, Mouse, Gavel, Sparkles } from 'lucide-react';
-import type { DifficultyLevel, EthicsScenario } from '../types/game.ts';
-import { soundSynth } from '../utils/sound.ts';
+import type { DifficultyLevel, EthicsScenario } from '../types/game';
+import { soundSynth } from '../utils/sound';
 
 interface CourtroomFPSCanvasProps {
   scenario: EthicsScenario;

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { LogOut, Pause, ShieldAlert } from 'lucide-react';
-import { AdminConsole } from './components/AdminConsole.tsx';
-import { CourtroomFPSCanvas } from './components/CourtroomFPSCanvas.tsx';
-import { EscapeCertificateModal } from './components/EscapeCertificateModal.tsx';
-import { LobbyView } from './components/LobbyView.tsx';
-import { TrialVerdictModal } from './components/TrialVerdictModal.tsx';
-import type { GameServer, PlayerSession, ServerStatus, VerdictRecord } from './types/game.ts';
+import { AdminConsole } from './components/AdminConsole';
+import { CourtroomFPSCanvas } from './components/CourtroomFPSCanvas';
+import { EscapeCertificateModal } from './components/EscapeCertificateModal';
+import { LobbyView } from './components/LobbyView';
+import { TrialVerdictModal } from './components/TrialVerdictModal';
+import type { GameServer, PlayerSession, ServerStatus, VerdictRecord } from './types/game';
+import { apiJoinServer, apiSyncSession, apiUpdateProgress } from './utils/api';
 
 type AppScreen = 'lobby' | 'game' | 'admin';
 
@@ -40,25 +41,16 @@ export default function App() {
   useEffect(() => {
     if (screen !== 'game' || !session) return;
     const syncTimer = window.setInterval(() => {
-      fetch(`/api/sessions/${session.id}/sync`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then(
-          (
-            data: {
-              sessionStatus?: string;
-              serverStatus?: ServerStatus;
-              scenarios?: GameServer['scenarios'];
-            } | null,
-          ) => {
-            if (!data) return;
-            if (data.sessionStatus === 'KICKED') {
-              setKickedNotice(true);
-            }
-            if (data.serverStatus) {
-              setServerLiveStatus(data.serverStatus);
-            }
-          },
-        )
+      apiSyncSession(session.id)
+        .then((data) => {
+          if (!data) return;
+          if (data.sessionStatus === 'KICKED') {
+            setKickedNotice(true);
+          }
+          if (data.serverStatus) {
+            setServerLiveStatus(data.serverStatus);
+          }
+        })
         .catch(() => {});
     }, 4000);
     return () => window.clearInterval(syncTimer);
@@ -92,14 +84,9 @@ export default function App() {
     sesId: string,
   ) => {
     try {
-      const res = await fetch(`/api/sessions/${sesId}/progress`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { session: PlayerSession };
-        setSession(data.session);
+      const updated = await apiUpdateProgress(sesId, patch);
+      if (updated) {
+        setSession(updated);
       }
     } catch {
       // Non-blocking background progress sync
@@ -225,20 +212,13 @@ export default function App() {
   const handleReplay = async () => {
     if (!activeServer || !session) return;
     try {
-      const res = await fetch('/api/servers/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverId: activeServer.id,
-          nickname: session.nickname,
-          grade: session.grade,
-        }),
+      const data = await apiJoinServer({
+        serverId: activeServer.id,
+        nickname: session.nickname,
+        grade: session.grade,
       });
-      if (res.ok) {
-        const data = (await res.json()) as { session: PlayerSession; server: GameServer };
-        handleJoinedGame(data);
-        return;
-      }
+      handleJoinedGame(data);
+      return;
     } catch {
       // Fallback reset locally
     }

@@ -23,7 +23,18 @@ import type {
   PlayerSession,
   ServerStatus,
   TargetGrade,
-} from '../types/game.ts';
+} from '../types/game';
+import {
+  apiAdminAuth,
+  apiAdminAuthStatus,
+  apiAdminCreateServer,
+  apiAdminDeleteServer,
+  apiAdminGenerateScenario,
+  apiAdminGetServers,
+  apiAdminKickSession,
+  apiAdminResetServerLogs,
+  apiAdminUpdateServer,
+} from '../utils/api';
 
 interface AdminConsoleProps {
   adminToken: string | null;
@@ -72,13 +83,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   useEffect(() => {
     if (adminToken) return;
     setAuthStatus((prev) => ({ ...prev, loading: true }));
-    fetch('/api/admin/auth-status')
-      .then((r) => r.json())
-      .then((data: { needsFirstRunSetup?: boolean; envConfigured?: boolean }) => {
+    apiAdminAuthStatus()
+      .then((data) => {
         setAuthStatus({
           loading: false,
-          needsFirstRunSetup: Boolean(data.needsFirstRunSetup),
-          envConfigured: Boolean(data.envConfigured),
+          needsFirstRunSetup: data.needsFirstRunSetup,
+          envConfigured: data.envConfigured,
         });
       })
       .catch(() => {
@@ -90,15 +100,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (!adminToken) return;
     setLoadingData(true);
     try {
-      const res = await fetch('/api/admin/servers', {
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.status === 401) {
+      const data = await apiAdminGetServers(adminToken);
+      if (data.unauthorized) {
         onSetAdminToken(null);
         setAuthError('관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
         return;
       }
-      const data = (await res.json()) as { servers: GameServer[]; sessions: PlayerSession[] };
       setServers(data.servers || []);
       setSessions(data.sessions || []);
       if (data.servers?.length) {
@@ -134,12 +141,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   useEffect(() => {
     if (!adminToken || activeTab !== 'players') return;
     const timer = window.setInterval(() => {
-      fetch('/api/admin/servers', {
-        headers: { Authorization: `Bearer ${adminToken}` },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: { sessions?: PlayerSession[] } | null) => {
-          if (data?.sessions) setSessions(data.sessions);
+      apiAdminGetServers(adminToken)
+        .then((data) => {
+          if (data.sessions) setSessions(data.sessions);
         })
         .catch(() => {});
     }, 5000);
@@ -161,22 +165,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
     setAuthSubmitting(true);
     try {
-      const endpoint = authStatus.needsFirstRunSetup ? '/api/admin/claim' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setAuthError(data.error || '인증에 실패했습니다.');
-      } else {
-        setPasswordInput('');
-        setConfirmPasswordInput('');
-        onSetAdminToken(data.token);
-      }
-    } catch {
-      setAuthError('서버와 연결할 수 없습니다.');
+      const token = await apiAdminAuth(
+        authStatus.needsFirstRunSetup ? 'claim' : 'login',
+        passwordInput,
+      );
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+      onSetAdminToken(token);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '인증에 실패했습니다.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -187,34 +184,22 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (!adminToken) return;
     setNotice(null);
     try {
-      const res = await fetch('/api/admin/servers', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          name: newName,
-          code: newCode,
-          targetGrade: newGrade,
-          difficulty: newDifficulty,
-          timeLimitMinutes: newTimeLimit,
-          status: 'OPEN',
-        }),
+      const created = await apiAdminCreateServer(adminToken, {
+        name: newName,
+        code: newCode,
+        targetGrade: newGrade,
+        difficulty: newDifficulty,
+        timeLimitMinutes: newTimeLimit,
+        status: 'OPEN',
       });
-      const data = (await res.json()) as { server?: GameServer; error?: string };
-      if (!res.ok || !data.server) {
-        setNotice({ type: 'err', text: data.error || '서버 생성에 실패했습니다.' });
-        return;
-      }
-      setServers((prev) => [data.server!, ...prev]);
-      setSelectedServerId(data.server.id);
+      setServers((prev) => [created, ...prev]);
+      setSelectedServerId(created.id);
       setShowCreateForm(false);
       setNewName('');
       setNewCode('');
-      setNotice({ type: 'ok', text: `'${data.server.name}' 서버가 생성되었습니다.` });
-    } catch {
-      setNotice({ type: 'err', text: '서버 생성 중 오류가 발생했습니다.' });
+      setNotice({ type: 'ok', text: `'${created.name}' 서버가 생성되었습니다.` });
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : '서버 생성 중 오류가 발생했습니다.' });
     }
   };
 
@@ -223,33 +208,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (!adminToken || !target) return;
     setNotice(null);
     try {
-      const res = await fetch(`/api/admin/servers/${target.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          name: target.name,
-          code: target.code,
-          targetGrade: target.targetGrade,
-          status: target.status,
-          timeLimitMinutes: target.timeLimitMinutes,
-          difficulty: target.difficulty,
-          description: target.description,
-          scenarios: target.scenarios,
-        }),
-      });
-      const data = (await res.json()) as { server?: GameServer; error?: string };
-      if (!res.ok || !data.server) {
-        setNotice({ type: 'err', text: data.error || '저장에 실패했습니다.' });
-        return;
-      }
-      setServers((prev) => prev.map((s) => (s.id === data.server!.id ? data.server! : s)));
-      setDraftServer(structuredClone(data.server));
+      const saved = await apiAdminUpdateServer(adminToken, target);
+      setServers((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
+      setDraftServer(structuredClone(saved));
       setNotice({ type: 'ok', text: '서버 설정과 시나리오가 저장되었습니다.' });
-    } catch {
-      setNotice({ type: 'err', text: '저장 요청 중 오류가 발생했습니다.' });
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : '저장 요청 중 오류가 발생했습니다.' });
     }
   };
 
@@ -267,14 +231,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       return;
     }
     try {
-      const res = await fetch(`/api/admin/servers/${draftServer.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (!res.ok) {
-        setNotice({ type: 'err', text: '서버 삭제에 실패했습니다.' });
-        return;
-      }
+      await apiAdminDeleteServer(adminToken, draftServer.id);
       const nextList = servers.filter((s) => s.id !== draftServer.id);
       setServers(nextList);
       setSelectedServerId(nextList[0]?.id ?? '');
@@ -287,14 +244,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const handleResetServerLogs = async () => {
     if (!adminToken || !draftServer) return;
     try {
-      const res = await fetch(`/api/admin/servers/${draftServer.id}/reset`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.ok) {
-        setSessions((prev) => prev.filter((ses) => ses.serverId !== draftServer.id));
-        setNotice({ type: 'ok', text: '해당 서버의 학생 참여 기록이 초기화되었습니다.' });
-      }
+      await apiAdminResetServerLogs(adminToken, draftServer.id);
+      setSessions((prev) => prev.filter((ses) => ses.serverId !== draftServer.id));
+      setNotice({ type: 'ok', text: '해당 서버의 학생 참여 기록이 초기화되었습니다.' });
     } catch {
       setNotice({ type: 'err', text: '초기화에 실패했습니다.' });
     }
@@ -303,13 +255,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const handleKickOrRemoveSession = async (sessionId: string) => {
     if (!adminToken) return;
     try {
-      const res = await fetch(`/api/admin/sessions/${sessionId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.ok) {
-        await fetchAdminData();
-      }
+      await apiAdminKickSession(adminToken, sessionId);
+      await fetchAdminData();
     } catch {
       setNotice({ type: 'err', text: '세션 처리 중 오류가 발생했습니다.' });
     }
@@ -345,31 +292,20 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setGeneratingAi(true);
     setNotice(null);
     try {
-      const res = await fetch('/api/admin/generate-scenario', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          topic: aiTopic.trim(),
-          targetGrade: draftServer.targetGrade,
-        }),
-      });
-      const data = (await res.json()) as { scenario?: EthicsScenario; error?: string };
-      if (!res.ok || !data.scenario) {
-        setNotice({ type: 'err', text: data.error || 'AI 시나리오 생성에 실패했습니다.' });
-        return;
-      }
+      const generated = await apiAdminGenerateScenario(
+        adminToken,
+        aiTopic.trim(),
+        draftServer.targetGrade,
+      );
       const nextOrder = draftServer.scenarios.length + 1;
       setDraftServer({
         ...draftServer,
-        scenarios: [...draftServer.scenarios, { ...data.scenario, order: nextOrder }],
+        scenarios: [...draftServer.scenarios, { ...generated, order: nextOrder }],
       });
       setAiTopic('');
       setNotice({ type: 'ok', text: 'AI 시나리오 초안이 추가되었습니다. 내용을 확인한 뒤 저장을 눌러주세요.' });
-    } catch {
-      setNotice({ type: 'err', text: 'AI 시나리오 생성 요청에 실패했습니다.' });
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'AI 시나리오 생성 요청에 실패했습니다.' });
     } finally {
       setGeneratingAi(false);
     }

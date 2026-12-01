@@ -10,7 +10,9 @@ import {
   Lock,
   Pause,
 } from 'lucide-react';
-import type { GameServer, PlayerSession, PublicServerSummary, TargetGrade } from '../types/game.ts';
+import courtroomHeroImg from '../assets/images/ai_ethics_courtroom_hero_1796114382880.jpg';
+import type { GameServer, PlayerSession, PublicServerSummary, TargetGrade } from '../types/game';
+import { apiJoinServer, apiListServers } from '../utils/api';
 
 interface LobbyViewProps {
   onJoinedGame: (data: { session: PlayerSession; server: GameServer }) => void;
@@ -30,11 +32,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ onJoinedGame, onOpenAdmin 
   const loadServers = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/servers');
-      if (res.ok) {
-        const data = (await res.json()) as { servers: PublicServerSummary[] };
-        setServers(data.servers || []);
-      }
+      const list = await apiListServers();
+      setServers(list);
     } catch {
       // Ignore transient network hiccup
     } finally {
@@ -58,28 +57,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ onJoinedGame, onOpenAdmin 
 
     setJoiningId(params.serverId ?? 'code');
     try {
-      const res = await fetch('/api/servers/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverId: params.serverId,
-          code: params.code,
-          nickname: trimmedName,
-          grade,
-        }),
+      const result = await apiJoinServer({
+        serverId: params.serverId,
+        code: params.code,
+        nickname: trimmedName,
+        grade,
       });
-      const data = (await res.json()) as {
-        session?: PlayerSession;
-        server?: GameServer;
-        error?: string;
-      };
-      if (!res.ok || !data.session || !data.server) {
-        setErrorMsg(data.error || '서버 입장에 실패했습니다.');
-        return;
-      }
-      onJoinedGame({ session: data.session, server: data.server });
-    } catch {
-      setErrorMsg('서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      onJoinedGame(result);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '서버 입장에 실패했습니다.');
     } finally {
       setJoiningId(null);
     }
@@ -217,7 +203,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ onJoinedGame, onOpenAdmin 
             <div className="relative h-64 sm:h-80 lg:h-full w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
               {!heroImgFailed ? (
                 <img
-                  src="/src/assets/images/ai_ethics_courtroom_hero_1796114382880.jpg"
+                  src={courtroomHeroImg}
                   alt="AI 윤리 재판소 3D 법정 컨셉 일러스트"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgFailed(true)}

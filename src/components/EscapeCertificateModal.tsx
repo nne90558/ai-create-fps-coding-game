@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, CheckCircle2, RotateCcw, Home } from 'lucide-react';
-import type { PlayerSession } from '../types/game.ts';
+import type { PlayerSession } from '../types/game';
 
 interface EscapeCertificateModalProps {
   serverName: string;
